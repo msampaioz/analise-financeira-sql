@@ -106,3 +106,9 @@ Projeto de estudo e portfólio de **Matheus Sampaio** — Ciências
 Econômicas | Análise de Dados e Finanças.
 [LinkedIn](https://www.linkedin.com/in/matheus-sampaio-ss/) ·
 [GitHub](https://github.com/msampaioz)
+
+## English summary
+
+Portfolio project in SQL (intermediate level) analyzing the financial routine of a fictional company over 12 months of simulated data (Jan–Dec 2025): monthly cash flow and running balance, delinquency (BRL 103,635.26 overdue, 3.51% of revenue, concentrated in a few clients), average collection period of 39.6 days vs. average payment period of 24.8 days, and the main expense categories.
+
+The file `consultas.sql` contains 12 commented queries using JOINs, GROUP BY/HAVING, CTEs, subqueries, CASE WHEN and window functions. Python (pandas, matplotlib) was used only to generate the simulated dataset and the charts; the analysis itself is SQL/SQLite.
