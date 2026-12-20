@@ -1,0 +1,26 @@
+id_cliente,nome,segmento,cidade,data_cadastro
+1,Mercado Bom Preço,Educação,Rio Verde,2023-01-26
+2,Padaria Trigo Real,Serviços,Jataí,2023-05-23
+3,Farmácia Vida Mais,Educação,Rio Verde,2024-08-27
+4,Loja Estilo Urbano,Varejo,Rio Verde,2023-08-12
+5,Restaurante Sabor da Casa,Construção,Rio Verde,2024-07-28
+6,Oficina do Carlos,Educação,Mineiros,2023-08-14
+7,Papelaria Central,Alimentação,Rio Verde,2023-06-13
+8,Academia Corpo Livre,Alimentação,Goiânia,2023-06-09
+9,Hotel Serra Verde,Alimentação,Rio Verde,2023-04-05
+10,Construtora Alicerce,Alimentação,Goiânia,2024-09-10
+11,Clínica Sorriso,Varejo,Mineiros,2024-07-03
+12,Pet Shop Amigo Fiel,Saúde,Rio Verde,2024-07-19
+13,Supermercado União,Educação,Goiânia,2024-08-14
+14,Livraria Saber,Varejo,Rio Verde,2024-11-08
+15,Auto Peças Rodovia,Alimentação,Rio Verde,2023-08-27
+16,Cafeteria Aroma,Saúde,Goiânia,2024-04-09
+17,Escola Futuro Vivo,Alimentação,Jataí,2024-01-15
+18,Imobiliária Lar Certo,Educação,Goiânia,2024-11-30
+19,Distribuidora Vale do Sol,Construção,Jataí,2024-06-30
+20,Gráfica Impressão Total,Serviços,Mineiros,2024-01-24
+21,Salão Beleza Pura,Educação,Jataí,2023-11-29
+22,Transportadora Rota Sul,Varejo,Jataí,2023-02-02
+23,Floricultura Jardim,Saúde,Goiânia,2023-03-09
+24,Eletrônica TechPoint,Construção,Goiânia,2023-08-06
+25,Móveis Casa Nova,Saúde,Mineiros,2023-05-27

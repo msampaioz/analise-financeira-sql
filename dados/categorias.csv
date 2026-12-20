@@ -1,0 +1,12 @@
+id_categoria,nome,tipo
+1,Mercadorias para revenda,despesa
+2,Aluguel,despesa
+3,Energia e água,despesa
+4,Combustível e transporte,despesa
+5,Marketing,despesa
+6,Software e telefonia,despesa
+7,Manutenção,despesa
+8,Impostos e taxas,despesa
+9,Folha de pagamento,despesa
+10,Vendas de mercadorias,receita
+11,Prestação de serviços,receita
