@@ -1,0 +1,228 @@
+-- =====================================================================
+-- Análise financeira com SQL — Comercial Horizonte (empresa fictícia)
+-- Banco: SQLite (dados/financeiro.db) | Período: jan a dez/2025
+-- Cada consulta responde a uma pergunta de negócio.
+-- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- 1. Fluxo de caixa mensal: quanto entrou, quanto saiu e qual foi o
+--    saldo de cada mês (regime de caixa, pela data de pagamento)?
+-- ---------------------------------------------------------------------
+WITH entradas AS (
+    SELECT strftime('%Y-%m', data_pagamento) AS mes,
+           SUM(valor_pago) AS total_entradas
+    FROM contas_receber
+    WHERE status = 'pago'
+    GROUP BY mes
+),
+saidas AS (
+    SELECT strftime('%Y-%m', data_pagamento) AS mes,
+           SUM(valor_pago) AS total_saidas
+    FROM contas_pagar
+    WHERE status = 'pago'
+    GROUP BY mes
+)
+SELECT e.mes,
+       ROUND(e.total_entradas, 2)                  AS entradas,
+       ROUND(s.total_saidas, 2)                    AS saidas,
+       ROUND(e.total_entradas - s.total_saidas, 2) AS saldo_mes
+FROM entradas e
+JOIN saidas s ON s.mes = e.mes
+ORDER BY e.mes;
+
+
+-- ---------------------------------------------------------------------
+-- 2. Saldo acumulado ao longo do ano (window function):
+--    o caixa foi crescendo ou apertando mês a mês?
+-- ---------------------------------------------------------------------
+WITH fluxo AS (
+    SELECT strftime('%Y-%m', data_pagamento) AS mes,
+           SUM(valor_pago) AS entradas, 0 AS saidas
+    FROM contas_receber WHERE status = 'pago' GROUP BY mes
+    UNION ALL
+    SELECT strftime('%Y-%m', data_pagamento),
+           0, SUM(valor_pago)
+    FROM contas_pagar WHERE status = 'pago' GROUP BY 1
+),
+mensal AS (
+    SELECT mes,
+           SUM(entradas) AS entradas,
+           SUM(saidas)   AS saidas,
+           SUM(entradas) - SUM(saidas) AS saldo_mes
+    FROM fluxo
+    GROUP BY mes
+)
+SELECT mes,
+       ROUND(entradas, 2)  AS entradas,
+       ROUND(saidas, 2)    AS saidas,
+       ROUND(saldo_mes, 2) AS saldo_mes,
+       ROUND(SUM(saldo_mes) OVER (ORDER BY mes), 2) AS saldo_acumulado
+FROM mensal
+ORDER BY mes;
+
+
+-- ---------------------------------------------------------------------
+-- 3. Previsto x realizado: do que vencia em cada mês, quanto
+--    efetivamente foi recebido?
+-- ---------------------------------------------------------------------
+SELECT strftime('%Y-%m', data_vencimento) AS mes_vencimento,
+       ROUND(SUM(valor), 2) AS previsto,
+       ROUND(SUM(CASE WHEN status = 'pago' THEN valor ELSE 0 END), 2)
+           AS realizado,
+       ROUND(100.0 * SUM(CASE WHEN status = 'pago' THEN valor ELSE 0 END)
+             / SUM(valor), 1) AS pct_realizado
+FROM contas_receber
+GROUP BY mes_vencimento
+ORDER BY mes_vencimento;
+
+
+-- ---------------------------------------------------------------------
+-- 4. Inadimplência: quanto está vencido e não pago, e qual o
+--    percentual sobre tudo que foi faturado?
+-- ---------------------------------------------------------------------
+SELECT COUNT(*)                                   AS titulos_vencidos,
+       ROUND(SUM(valor), 2)                       AS valor_vencido,
+       ROUND(100.0 * SUM(valor) /
+             (SELECT SUM(valor) FROM contas_receber), 2)
+           AS pct_do_faturado
+FROM contas_receber
+WHERE status = 'vencido';
+
+
+-- ---------------------------------------------------------------------
+-- 5. Quais clientes mais devem (títulos vencidos), e há quantos dias
+--    em média estão atrasados?
+-- ---------------------------------------------------------------------
+SELECT c.nome AS cliente,
+       c.segmento,
+       COUNT(*) AS titulos_vencidos,
+       ROUND(SUM(cr.valor), 2) AS valor_devido,
+       ROUND(AVG(julianday('2025-12-31') - julianday(cr.data_vencimento)), 0)
+           AS dias_atraso_medio
+FROM contas_receber cr
+JOIN clientes c ON c.id_cliente = cr.id_cliente
+WHERE cr.status = 'vencido'
+GROUP BY c.nome, c.segmento
+ORDER BY valor_devido DESC
+LIMIT 10;
+
+
+-- ---------------------------------------------------------------------
+-- 6. Ranking de clientes por faturamento, com participação
+--    percentual no total (JOIN + subquery + window function).
+-- ---------------------------------------------------------------------
+SELECT RANK() OVER (ORDER BY SUM(cr.valor) DESC) AS posicao,
+       c.nome AS cliente,
+       c.segmento,
+       COUNT(*) AS titulos,
+       ROUND(SUM(cr.valor), 2) AS faturamento,
+       ROUND(100.0 * SUM(cr.valor) /
+             (SELECT SUM(valor) FROM contas_receber), 2) AS pct_total
+FROM contas_receber cr
+JOIN clientes c ON c.id_cliente = cr.id_cliente
+GROUP BY c.nome, c.segmento
+ORDER BY faturamento DESC
+LIMIT 10;
+
+
+-- ---------------------------------------------------------------------
+-- 7. Prazo médio de recebimento (PMR) e de pagamento (PMP):
+--    a empresa recebe antes ou depois de pagar?
+-- ---------------------------------------------------------------------
+SELECT
+    (SELECT ROUND(AVG(julianday(data_pagamento) - julianday(data_emissao)), 1)
+     FROM contas_receber WHERE status = 'pago') AS pmr_dias,
+    (SELECT ROUND(AVG(julianday(data_pagamento) - julianday(data_emissao)), 1)
+     FROM contas_pagar WHERE status = 'pago')   AS pmp_dias;
+
+
+-- ---------------------------------------------------------------------
+-- 8. Atraso médio dos clientes que pagaram: quem paga mais atrasado,
+--    mesmo pagando? (só clientes com pelo menos 20 títulos pagos)
+-- ---------------------------------------------------------------------
+SELECT c.nome AS cliente,
+       COUNT(*) AS titulos_pagos,
+       ROUND(AVG(julianday(cr.data_pagamento)
+                 - julianday(cr.data_vencimento)), 1) AS atraso_medio_dias,
+       ROUND(SUM(cr.valor_pago - cr.valor), 2) AS juros_pagos
+FROM contas_receber cr
+JOIN clientes c ON c.id_cliente = cr.id_cliente
+WHERE cr.status = 'pago'
+GROUP BY c.nome
+HAVING COUNT(*) >= 20
+ORDER BY atraso_medio_dias DESC
+LIMIT 10;
+
+
+-- ---------------------------------------------------------------------
+-- 9. Para onde vai o dinheiro? Maiores categorias de despesa,
+--    com participação no total de saídas.
+-- ---------------------------------------------------------------------
+SELECT cat.nome AS categoria,
+       COUNT(*) AS titulos,
+       ROUND(SUM(cp.valor), 2) AS total,
+       ROUND(100.0 * SUM(cp.valor) /
+             (SELECT SUM(valor) FROM contas_pagar), 1) AS pct_total
+FROM contas_pagar cp
+JOIN categorias cat ON cat.id_categoria = cp.id_categoria
+GROUP BY cat.nome
+ORDER BY total DESC;
+
+
+-- ---------------------------------------------------------------------
+-- 10. Receita por segmento de cliente e por tipo (vendas x serviços),
+--     com ticket médio dos títulos (JOIN de 3 tabelas).
+-- ---------------------------------------------------------------------
+SELECT c.segmento,
+       cat.nome AS tipo_receita,
+       COUNT(*) AS titulos,
+       ROUND(SUM(cr.valor), 2) AS faturamento,
+       ROUND(AVG(cr.valor), 2) AS ticket_medio
+FROM contas_receber cr
+JOIN clientes c    ON c.id_cliente = cr.id_cliente
+JOIN categorias cat ON cat.id_categoria = cr.id_categoria
+GROUP BY c.segmento, cat.nome
+ORDER BY faturamento DESC;
+
+
+-- ---------------------------------------------------------------------
+-- 11. Faixas de atraso dos títulos recebidos (CASE WHEN):
+--     que parte do dinheiro entra no prazo?
+-- ---------------------------------------------------------------------
+SELECT CASE
+           WHEN julianday(data_pagamento) - julianday(data_vencimento) <= 0
+               THEN 'No prazo'
+           WHEN julianday(data_pagamento) - julianday(data_vencimento) <= 15
+               THEN '1 a 15 dias de atraso'
+           WHEN julianday(data_pagamento) - julianday(data_vencimento) <= 30
+               THEN '16 a 30 dias de atraso'
+           ELSE 'Mais de 30 dias de atraso'
+       END AS faixa,
+       COUNT(*) AS titulos,
+       ROUND(SUM(valor_pago), 2) AS valor_recebido,
+       ROUND(100.0 * COUNT(*) /
+             (SELECT COUNT(*) FROM contas_receber WHERE status = 'pago'), 1)
+           AS pct_titulos
+FROM contas_receber
+WHERE status = 'pago'
+GROUP BY faixa
+ORDER BY MIN(julianday(data_pagamento) - julianday(data_vencimento));
+
+
+-- ---------------------------------------------------------------------
+-- 12. Contas a pagar em aberto no fim do ano, por fornecedor:
+--     o que a empresa ainda deve e para quem?
+-- ---------------------------------------------------------------------
+SELECT COALESCE(f.nome, 'Sem fornecedor (fixo)') AS fornecedor,
+       cat.nome AS categoria,
+       COUNT(*) AS titulos,
+       ROUND(SUM(cp.valor), 2) AS valor_em_aberto,
+       MIN(cp.data_vencimento) AS vencimento_mais_proximo
+FROM contas_pagar cp
+LEFT JOIN fornecedores f ON f.id_fornecedor = cp.id_fornecedor
+JOIN categorias cat ON cat.id_categoria = cp.id_categoria
+WHERE cp.status IN ('em aberto', 'vencido')
+GROUP BY fornecedor, cat.nome
+ORDER BY valor_em_aberto DESC
+LIMIT 10;
