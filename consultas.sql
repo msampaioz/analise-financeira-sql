@@ -226,3 +226,140 @@ WHERE cp.status IN ('em aberto', 'vencido')
 GROUP BY fornecedor, cat.nome
 ORDER BY valor_em_aberto DESC
 LIMIT 10;
+
+
+-- =====================================================================
+-- Atualização (dez/2026): da rotina operacional para a análise de
+-- analista financeiro — aging da carteira, DRE simplificado, margem,
+-- crescimento, concentração e projeção de caixa.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 13. Aging da inadimplência: há quanto tempo os títulos vencidos
+--     estão em aberto? (faixas de atraso dos vencidos, não dos pagos)
+-- ---------------------------------------------------------------------
+SELECT CASE
+           WHEN julianday('2025-12-31') - julianday(data_vencimento) <= 30
+               THEN '1 a 30 dias'
+           WHEN julianday('2025-12-31') - julianday(data_vencimento) <= 60
+               THEN '31 a 60 dias'
+           WHEN julianday('2025-12-31') - julianday(data_vencimento) <= 90
+               THEN '61 a 90 dias'
+           ELSE 'Mais de 90 dias'
+       END AS faixa_atraso,
+       COUNT(*) AS titulos,
+       ROUND(SUM(valor), 2) AS valor_vencido,
+       ROUND(100.0 * SUM(valor) /
+             (SELECT SUM(valor) FROM contas_receber
+              WHERE status = 'vencido'), 1) AS pct_do_vencido
+FROM contas_receber
+WHERE status = 'vencido'
+GROUP BY faixa_atraso
+ORDER BY MIN(julianday('2025-12-31') - julianday(data_vencimento));
+
+
+-- ---------------------------------------------------------------------
+-- 14. DRE simplificado mensal (regime de competência, pela emissão):
+--     receita, custo das mercadorias, lucro bruto, despesas
+--     operacionais, resultado e margem do mês.
+-- ---------------------------------------------------------------------
+WITH receita AS (
+    SELECT strftime('%Y-%m', data_emissao) AS mes,
+           SUM(valor) AS receita_bruta
+    FROM contas_receber
+    GROUP BY mes
+),
+cmv AS (
+    SELECT strftime('%Y-%m', cp.data_emissao) AS mes,
+           SUM(cp.valor) AS custo_mercadorias
+    FROM contas_pagar cp
+    JOIN categorias cat ON cat.id_categoria = cp.id_categoria
+    WHERE cat.nome = 'Mercadorias para revenda'
+    GROUP BY mes
+),
+despesas AS (
+    SELECT strftime('%Y-%m', cp.data_emissao) AS mes,
+           SUM(cp.valor) AS despesas_operacionais
+    FROM contas_pagar cp
+    JOIN categorias cat ON cat.id_categoria = cp.id_categoria
+    WHERE cat.nome <> 'Mercadorias para revenda'
+    GROUP BY mes
+)
+SELECT r.mes,
+       ROUND(r.receita_bruta, 2) AS receita_bruta,
+       ROUND(COALESCE(c.custo_mercadorias, 0), 2) AS cmv,
+       ROUND(r.receita_bruta - COALESCE(c.custo_mercadorias, 0), 2)
+           AS lucro_bruto,
+       ROUND(COALESCE(d.despesas_operacionais, 0), 2)
+           AS despesas_operacionais,
+       ROUND(r.receita_bruta - COALESCE(c.custo_mercadorias, 0)
+             - COALESCE(d.despesas_operacionais, 0), 2) AS resultado_mes,
+       ROUND(100.0 * (r.receita_bruta - COALESCE(c.custo_mercadorias, 0)
+             - COALESCE(d.despesas_operacionais, 0))
+             / r.receita_bruta, 1) AS margem_pct
+FROM receita r
+LEFT JOIN cmv c      ON c.mes = r.mes
+LEFT JOIN despesas d ON d.mes = r.mes
+ORDER BY r.mes;
+
+
+-- ---------------------------------------------------------------------
+-- 15. Crescimento da receita mês a mês (LAG): a empresa está
+--     crescendo, e em quais meses acelerou ou recuou?
+-- ---------------------------------------------------------------------
+WITH receita AS (
+    SELECT strftime('%Y-%m', data_emissao) AS mes,
+           SUM(valor) AS receita_bruta,
+           COUNT(*) AS titulos,
+           AVG(valor) AS ticket_medio
+    FROM contas_receber
+    GROUP BY mes
+)
+SELECT mes,
+       ROUND(receita_bruta, 2) AS receita_bruta,
+       ROUND(100.0 * (receita_bruta - LAG(receita_bruta) OVER (ORDER BY mes))
+             / LAG(receita_bruta) OVER (ORDER BY mes), 1)
+           AS variacao_mes_pct,
+       titulos,
+       ROUND(ticket_medio, 2) AS ticket_medio
+FROM receita
+ORDER BY mes;
+
+
+-- ---------------------------------------------------------------------
+-- 16. Concentração de clientes: quanto os 5 maiores representam do
+--     faturamento? (risco de depender de poucos compradores)
+-- ---------------------------------------------------------------------
+SELECT ROUND(100.0 * SUM(valor) /
+             (SELECT SUM(valor) FROM contas_receber), 2)
+           AS pct_top5_clientes,
+       ROUND(SUM(valor), 2) AS faturamento_top5
+FROM (
+    SELECT SUM(cr.valor) AS valor
+    FROM contas_receber cr
+    GROUP BY cr.id_cliente
+    ORDER BY valor DESC
+    LIMIT 5
+);
+
+
+-- ---------------------------------------------------------------------
+-- 17. Projeção de caixa de curto prazo: o que vence a receber e a
+--     pagar nos próximos meses, a partir de 31/12/2025?
+-- ---------------------------------------------------------------------
+SELECT strftime('%Y-%m', data_vencimento) AS mes_vencimento,
+       'A receber' AS tipo,
+       COUNT(*) AS titulos,
+       ROUND(SUM(valor), 2) AS valor
+FROM contas_receber
+WHERE status = 'em aberto'
+GROUP BY mes_vencimento
+UNION ALL
+SELECT strftime('%Y-%m', data_vencimento),
+       'A pagar',
+       COUNT(*),
+       ROUND(SUM(valor), 2)
+FROM contas_pagar
+WHERE status IN ('em aberto', 'vencido')
+GROUP BY 1
+ORDER BY mes_vencimento, tipo;

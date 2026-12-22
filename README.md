@@ -1,8 +1,10 @@
-# Análise Financeira com SQL — Contas a Pagar e a Receber
+# Análise Financeira com SQL — Fluxo de Caixa, DRE e Indicadores
 
-Projeto de portfólio em SQL (nível intermediário) que analisa a rotina
-financeira de uma empresa: fluxo de caixa, inadimplência, prazos médios
-de recebimento e pagamento e principais categorias de despesa.
+Projeto de portfólio em SQL (nível intermediário) que analisa a saúde
+financeira de uma empresa com olhar de analista financeiro: fluxo de
+caixa, DRE simplificado e margem, inadimplência e aging da carteira,
+prazos médios, crescimento da receita, concentração de clientes e
+projeção de caixa de curto prazo.
 
 > **Sobre os dados:** a base é **fictícia/simulada**, gerada em Python
 > (`gerar_dados.py`, com seed fixa) para representar 12 meses de uma
@@ -13,14 +15,17 @@ de recebimento e pagamento e principais categorias de despesa.
 
 ## Objetivo
 
-Responder, só com SQL, às perguntas que a rotina financeira faz todo mês:
+Responder, só com SQL, às perguntas que um analista financeiro faz todo mês:
 
 1. Como foi o fluxo de caixa mês a mês? E o saldo acumulado?
-2. Do que vencia, quanto foi efetivamente recebido?
-3. Qual o tamanho da inadimplência e quem são os maiores devedores?
-4. A empresa recebe antes ou depois de pagar (PMR x PMP)?
-5. Para onde vai o dinheiro (categorias de despesa)?
-6. Que parte dos recebimentos entra no prazo?
+2. Qual foi o resultado do mês no DRE simplificado, e a margem?
+3. Do que vencia, quanto foi efetivamente recebido?
+4. Qual o tamanho da inadimplência, quem são os maiores devedores e
+   há quanto tempo os títulos vencidos estão em aberto (aging)?
+5. A empresa recebe antes ou depois de pagar (PMR x PMP)?
+6. A receita está crescendo? Em quais meses acelerou ou recuou?
+7. Quanto os 5 maiores clientes representam do faturamento?
+8. O que vence a receber e a pagar nos próximos meses?
 
 ## Estrutura dos dados
 
@@ -58,7 +63,20 @@ Status possíveis dos títulos: `pago`, `em aberto` (a vencer) e `vencido`
   folha de pagamento (21,6%). Juntas, respondem por mais de 80% dos
   gastos.
 - **Carteira de clientes diversificada:** o maior cliente representa
-  apenas 5,18% do faturamento, sem dependência de um único comprador.
+  apenas 5,18% do faturamento, e os 5 maiores somam 22,45%, sem
+  dependência de poucos compradores.
+- **Aging da inadimplência:** dos R$ 103.635,26 vencidos, 50,5%
+  (R$ 52.348,49, 25 títulos) estão há mais de 90 dias em aberto — a
+  cobrança precisa atacar o atraso velho, não só o prazo médio.
+- **DRE simplificado:** resultado positivo nos 12 meses, com margem
+  entre 30,6% (outubro) e 61,2% (março). Dezembro teve a maior
+  receita do ano (R$ 362.626,87) e resultado de R$ 184.917,94.
+- **Crescimento:** receita de dezembro 27,1% acima de novembro, com
+  ticket médio subindo de R$ 1.986,10 em janeiro para R$ 3.326,85 em
+  dezembro.
+- **Projeção de caixa:** em janeiro/2026 vencem R$ 273.450,32 a
+  receber contra R$ 112.503,84 a pagar — fôlego de curto prazo, desde
+  que a inadimplência antiga não cresça.
 
 ![Fluxo de caixa mensal](graficos/fluxo_mensal.png)
 
@@ -68,15 +86,16 @@ Status possíveis dos títulos: `pago`, `em aberto` (a vencer) e `vencido`
 
 ## Consultas
 
-O arquivo [`consultas.sql`](consultas.sql) traz 12 consultas comentadas,
+O arquivo [`consultas.sql`](consultas.sql) traz 17 consultas comentadas,
 uma para cada pergunta de negócio, usando:
 
 - `JOIN` de 2 e 3 tabelas e `LEFT JOIN`
 - `GROUP BY` com `HAVING`
 - Subqueries e CTEs (`WITH`)
-- `CASE WHEN` para faixas de atraso
+- `CASE WHEN` para faixas de atraso e aging da carteira
 - Funções de data (`strftime`, `julianday`)
-- Window functions (`SUM() OVER`, `RANK()`)
+- Window functions (`SUM() OVER`, `RANK()`, `LAG()` para crescimento
+  mês a mês)
 
 ## Como rodar
 
@@ -106,9 +125,3 @@ Projeto de estudo e portfólio de **Matheus Sampaio** — Ciências
 Econômicas | Análise de Dados e Finanças.
 [LinkedIn](https://www.linkedin.com/in/matheus-sampaio-ss/) ·
 [GitHub](https://github.com/msampaioz)
-
-## English summary
-
-Portfolio project in SQL (intermediate level) analyzing the financial routine of a fictional company over 12 months of simulated data (Jan–Dec 2025): monthly cash flow and running balance, delinquency (BRL 103,635.26 overdue, 3.51% of revenue, concentrated in a few clients), average collection period of 39.6 days vs. average payment period of 24.8 days, and the main expense categories.
-
-The file `consultas.sql` contains 12 commented queries using JOINs, GROUP BY/HAVING, CTEs, subqueries, CASE WHEN and window functions. Python (pandas, matplotlib) was used only to generate the simulated dataset and the charts; the analysis itself is SQL/SQLite.
