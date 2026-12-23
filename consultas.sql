@@ -23,13 +23,22 @@ saidas AS (
     WHERE status = 'pago'
     GROUP BY mes
 )
-SELECT e.mes,
-       ROUND(e.total_entradas, 2)                  AS entradas,
-       ROUND(s.total_saidas, 2)                    AS saidas,
-       ROUND(e.total_entradas - s.total_saidas, 2) AS saldo_mes
+SELECT COALESCE(e.mes, s.mes) AS mes,
+       ROUND(COALESCE(e.total_entradas, 0), 2) AS entradas,
+       ROUND(COALESCE(s.total_saidas, 0), 2)   AS saidas,
+       ROUND(COALESCE(e.total_entradas, 0)
+             - COALESCE(s.total_saidas, 0), 2) AS saldo_mes
 FROM entradas e
-JOIN saidas s ON s.mes = e.mes
-ORDER BY e.mes;
+LEFT JOIN saidas s ON s.mes = e.mes
+UNION
+SELECT s.mes,
+       0,
+       ROUND(s.total_saidas, 2),
+       ROUND(-s.total_saidas, 2)
+FROM saidas s
+LEFT JOIN entradas e ON e.mes = s.mes
+WHERE e.mes IS NULL
+ORDER BY mes;
 
 
 -- ---------------------------------------------------------------------
@@ -103,7 +112,7 @@ SELECT c.nome AS cliente,
 FROM contas_receber cr
 JOIN clientes c ON c.id_cliente = cr.id_cliente
 WHERE cr.status = 'vencido'
-GROUP BY c.nome, c.segmento
+GROUP BY c.id_cliente, c.nome, c.segmento
 ORDER BY valor_devido DESC
 LIMIT 10;
 
@@ -121,7 +130,7 @@ SELECT RANK() OVER (ORDER BY SUM(cr.valor) DESC) AS posicao,
              (SELECT SUM(valor) FROM contas_receber), 2) AS pct_total
 FROM contas_receber cr
 JOIN clientes c ON c.id_cliente = cr.id_cliente
-GROUP BY c.nome, c.segmento
+GROUP BY c.id_cliente, c.nome, c.segmento
 ORDER BY faturamento DESC
 LIMIT 10;
 
@@ -129,6 +138,8 @@ LIMIT 10;
 -- ---------------------------------------------------------------------
 -- 7. Prazo médio de recebimento (PMR) e de pagamento (PMP):
 --    a empresa recebe antes ou depois de pagar?
+--    Nota: só títulos pagos, média simples. Quem não pagou fica fora,
+--    o que tende a deixar o PMR menor que o prazo real da carteira.
 -- ---------------------------------------------------------------------
 SELECT
     (SELECT ROUND(AVG(julianday(data_pagamento) - julianday(data_emissao)), 1)
@@ -149,7 +160,7 @@ SELECT c.nome AS cliente,
 FROM contas_receber cr
 JOIN clientes c ON c.id_cliente = cr.id_cliente
 WHERE cr.status = 'pago'
-GROUP BY c.nome
+GROUP BY c.id_cliente, c.nome
 HAVING COUNT(*) >= 20
 ORDER BY atraso_medio_dias DESC
 LIMIT 10;
@@ -259,9 +270,12 @@ ORDER BY MIN(julianday('2025-12-31') - julianday(data_vencimento));
 
 
 -- ---------------------------------------------------------------------
--- 14. DRE simplificado mensal (regime de competência, pela emissão):
---     receita, custo das mercadorias, lucro bruto, despesas
---     operacionais, resultado e margem do mês.
+-- 14. Resultado simplificado mensal (regime de competência, pela emissão):
+--     receita, compras de mercadorias, margem bruta simplificada,
+--     despesas operacionais, resultado e margem do mês.
+--     Limitação: sem dados de estoque, compras do mês não são CMV
+--     (custo do que foi vendido). Por isso o nome é compras_mercadorias
+--     e o resultado é simplificado, não um DRE completo.
 -- ---------------------------------------------------------------------
 WITH receita AS (
     SELECT strftime('%Y-%m', data_emissao) AS mes,
@@ -269,9 +283,9 @@ WITH receita AS (
     FROM contas_receber
     GROUP BY mes
 ),
-cmv AS (
+compras AS (
     SELECT strftime('%Y-%m', cp.data_emissao) AS mes,
-           SUM(cp.valor) AS custo_mercadorias
+           SUM(cp.valor) AS compras_mercadorias
     FROM contas_pagar cp
     JOIN categorias cat ON cat.id_categoria = cp.id_categoria
     WHERE cat.nome = 'Mercadorias para revenda'
@@ -287,18 +301,18 @@ despesas AS (
 )
 SELECT r.mes,
        ROUND(r.receita_bruta, 2) AS receita_bruta,
-       ROUND(COALESCE(c.custo_mercadorias, 0), 2) AS cmv,
-       ROUND(r.receita_bruta - COALESCE(c.custo_mercadorias, 0), 2)
+       ROUND(COALESCE(c.compras_mercadorias, 0), 2) AS compras_mercadorias,
+       ROUND(r.receita_bruta - COALESCE(c.compras_mercadorias, 0), 2)
            AS lucro_bruto,
        ROUND(COALESCE(d.despesas_operacionais, 0), 2)
            AS despesas_operacionais,
-       ROUND(r.receita_bruta - COALESCE(c.custo_mercadorias, 0)
+       ROUND(r.receita_bruta - COALESCE(c.compras_mercadorias, 0)
              - COALESCE(d.despesas_operacionais, 0), 2) AS resultado_mes,
-       ROUND(100.0 * (r.receita_bruta - COALESCE(c.custo_mercadorias, 0)
+       ROUND(100.0 * (r.receita_bruta - COALESCE(c.compras_mercadorias, 0)
              - COALESCE(d.despesas_operacionais, 0))
              / r.receita_bruta, 1) AS margem_pct
 FROM receita r
-LEFT JOIN cmv c      ON c.mes = r.mes
+LEFT JOIN compras c      ON c.mes = r.mes
 LEFT JOIN despesas d ON d.mes = r.mes
 ORDER BY r.mes;
 
@@ -346,20 +360,27 @@ FROM (
 -- ---------------------------------------------------------------------
 -- 17. Projeção de caixa de curto prazo: o que vence a receber e a
 --     pagar nos próximos meses, a partir de 31/12/2025?
+--     Contas a pagar vencidas entram agrupadas na linha "Vencido",
+--     não espalhadas em meses passados. Recebíveis vencidos ficam
+--     fora da projeção (são inadimplência, consulta 13), só entram
+--     os a receber em aberto.
 -- ---------------------------------------------------------------------
-SELECT strftime('%Y-%m', data_vencimento) AS mes_vencimento,
-       'A receber' AS tipo,
+SELECT CASE
+           WHEN data_vencimento < '2026-01-01' THEN 'Vencido'
+           ELSE strftime('%Y-%m', data_vencimento)
+       END AS mes_vencimento,
+       'A pagar' AS tipo,
        COUNT(*) AS titulos,
        ROUND(SUM(valor), 2) AS valor
-FROM contas_receber
-WHERE status = 'em aberto'
+FROM contas_pagar
+WHERE status IN ('em aberto', 'vencido')
 GROUP BY mes_vencimento
 UNION ALL
 SELECT strftime('%Y-%m', data_vencimento),
-       'A pagar',
+       'A receber',
        COUNT(*),
        ROUND(SUM(valor), 2)
-FROM contas_pagar
-WHERE status IN ('em aberto', 'vencido')
+FROM contas_receber
+WHERE status = 'em aberto'
 GROUP BY 1
-ORDER BY mes_vencimento, tipo;
+ORDER BY 1, 2;
