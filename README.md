@@ -22,6 +22,14 @@ Com base nas 17 consultas SQL do projeto (12 originais + aging da inadimplência
 > sazonalidade de vendas, perfis de pagamento de clientes (bom, regular
 > e mau pagador), juros de mora e despesas recorrentes.
 
+## Resultados visuais
+
+Os cards abaixo resumem os principais resultados das 17 consultas SQL e a estrutura do banco de dados do projeto.
+
+![Card com os principais resultados da análise financeira em SQL](imagens/resultados.jpg)
+
+![Card com a estrutura do banco de dados usado na análise financeira em SQL](imagens/estrutura.jpg)
+
 ## Objetivo
 
 Responder, só com SQL, às perguntas que um analista financeiro faz todo mês:
