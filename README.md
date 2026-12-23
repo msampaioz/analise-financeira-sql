@@ -6,6 +6,15 @@ caixa, DRE simplificado e margem, inadimplência e aging da carteira,
 prazos médios, crescimento da receita, concentração de clientes e
 projeção de caixa de curto prazo.
 
+## Principais achados
+
+Com base nas 17 consultas SQL do projeto (12 originais + aging da inadimplência, DRE simplificado, crescimento/ticket médio, concentração nos top 5 clientes e projeção de caixa):
+
+- **Fluxo de caixa positivo em 11 dos 12 meses** analisados.
+- **Inadimplência de 3,51%**, com a maior parte do valor vencido há mais de 90 dias.
+- **Prazo médio de recebimento de 39,6 dias contra 24,8 dias** de prazo médio de pagamento — a empresa paga antes de receber.
+- **Top 5 clientes concentram 22,45% do faturamento.**
+
 > **Sobre os dados:** a base é **fictícia/simulada**, gerada em Python
 > (`gerar_dados.py`, com seed fixa) para representar 12 meses de uma
 > empresa fictícia, a "Comercial Horizonte" (jan a dez/2025). Nenhum
