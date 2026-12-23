@@ -4,7 +4,7 @@ Projeto de portfólio em SQL (nível intermediário) que analisa a saúde
 financeira de uma empresa com olhar de analista financeiro: fluxo de
 caixa, DRE simplificado e margem, inadimplência e aging da carteira,
 prazos médios, crescimento da receita, concentração de clientes e
-projeção de caixa de curto prazo.
+projeção de caixa de curto prazo. Para reproduzir a análise, siga a seção **Como rodar** neste README: ela mostra como regerar a base fictícia (opcional) e executar as consultas no SQLite.
 
 ## Principais achados
 
